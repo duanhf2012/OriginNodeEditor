@@ -3,7 +3,7 @@ import os
 from collections import defaultdict
 from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem, QMenu, QTreeWidget, QTreeWidgetItem
 from functools import partial
-from PySide6.QtCore import Qt,Signal
+from PySide6.QtCore import Qt,Signal,QTimer
 from PySide6.QtGui import QCursor, QAction, QIcon
 import json
 from tools.QssLoader import QSSLoadTool
@@ -616,8 +616,41 @@ class FileBrowserWidget(QTreeView):
     def filter_files(self, text):
         if text:
             self.model.setNameFilters([f'*{text}*.vgf'])
+            self._current_search_text = text
+            QTimer.singleShot(100, self._delayed_expand)
         else:
             self.model.setNameFilters(['*.vgf'])
+            self._current_search_text = ''
+
+    def _delayed_expand(self):
+        """延迟展开，等待模型过滤完成"""
+        text = getattr(self, '_current_search_text', '')
+        if not text:
+            return
+        
+        root_path = self.model.rootPath()
+        matching_dirs = self._find_matching_dirs_via_os_walk(root_path, text)
+        
+        for dir_path in matching_dirs:
+            index = self.model.index(dir_path)
+            if index.isValid():
+                self.tree_view.expand(index)
+
+    def _find_matching_dirs_via_os_walk(self, root_path, text):
+        """使用 os.walk 查找包含匹配文件的目录"""
+        matching_dirs = set()
+        text_lower = text.lower()
+        
+        for dirpath, dirnames, filenames in os.walk(root_path):
+            for filename in filenames:
+                if filename.lower().endswith('.vgf') and text_lower in filename.lower():
+                    current_path = dirpath
+                    while current_path != root_path and current_path:
+                        matching_dirs.add(current_path)
+                        current_path = os.path.dirname(current_path)
+                    matching_dirs.add(root_path)
+        
+        return matching_dirs
     #     # self.setColumnCount(1)
     #     self.setHeaderHidden(True)
     #     QSSLoadTool.setStyleSheetFile(self, './src/editor/qss/tree.qss')
